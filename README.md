@@ -38,18 +38,23 @@ DB_PATH=/opt/sprint-buddy-data/sprint-buddy.db bun run auth:migrate
 
 ## Environment
 
-Required for real AI replies:
+### Chat backend (Hermes primary + workspace fallback)
+
+The app calls an OpenAI-compatible `/v1/chat/completions` gateway and fails over
+from a **primary** to a **fallback** (`src/lib/chat-provider.ts`). The migration
+target is **Hermes** as primary with the **founder-workspace** gateway as backup:
 
 ```sh
-OPENCLAW_URL=http://135.181.71.10:18789/v1/chat/completions
-OPENCLAW_TOKEN=<openclaw-gateway-token>
+CHAT_PRIMARY_URL=http://<hermes-host>:8642/v1/chat/completions
+CHAT_PRIMARY_TOKEN=<hermes API_SERVER_KEY>
+CHAT_PRIMARY_MODEL=hermes-agent
+
+CHAT_FALLBACK_URL=http://<workspace-host>:3000/v1/chat/completions
+CHAT_FALLBACK_TOKEN=<workspace GATEWAY_TOKEN>
 ```
 
-Optional founder-specific routing:
-
-```sh
-OPENCLAW_URL_FOUNDER2=http://<founder2-openclaw-ip>:18789/v1/chat/completions
-```
+If `CHAT_PRIMARY_*` are unset, the legacy `OPENCLAW_URL`/`OPENCLAW_TOKEN` are used
+as the primary (back-compat). Deploy Hermes with `infra/hermes/` (see its README).
 
 Optional persistence location:
 
@@ -57,19 +62,16 @@ Optional persistence location:
 DB_PATH=./data/sprint-buddy.db
 ```
 
-The browser app does not silently fall back to canned AI replies. If OpenClaw is unavailable, chat shows an error so the demo does not accidentally pretend the live advisor is working.
+The browser app does not silently fall back to canned AI replies. If every
+configured backend is unavailable, chat shows an error rather than faking a reply.
 
 ### Advisor RAG / embeddings
 
-Advisor grounding (Mårten, Paul Graham) is handled by **OpenClaw memory** on the
-gateway VM, not the app. Corpus files under `docs/advisors/` are synced into
-OpenClaw's `memory/` and indexed with an embeddings provider configured via
-`agents.defaults.memorySearch` in `openclaw.json`. The embeddings endpoint is any
-OpenAI-compatible `/v1/` API, set through the infra variables `embeddings_base_url`,
-`embeddings_model`, and `embeddings_api_key` (see `infra/terraform.tfvars.example`).
-DeepSeek (the chat model) has no embeddings API, so a separate embeddings key is
-required. A failed `openclaw memory index` now logs a warning instead of being
-silently ignored.
+Advisor grounding (Mårten, Paul Graham) is handled by the agent gateway's memory,
+not the app. On Hermes this is the **Hindsight** memory plugin (local embeddings,
+no external key). Wiring Hindsight is still a follow-up — see
+`infra/hermes/README.md` (Status / TODO). The legacy OpenClaw memory approach is
+documented in the deprecated `infra/` scripts.
 
 ## Project Structure
 

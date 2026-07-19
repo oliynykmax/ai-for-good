@@ -1,5 +1,10 @@
 # Sprint Buddy Infrastructure
 
+> **Deprecated:** the OpenClaw Terraform/scripts below are legacy. The chat
+> backend has migrated to **Hermes** (primary) with the **founder-workspace**
+> gateway as fallback. For new deploys use `infra/hermes/`. This folder is kept
+> for reference and back-compat only.
+
 Terraform here provisions OpenClaw VMs through the Verda CLI. The default
 configuration creates a shared instance plus a second instance tied to
 `founder2@sprint.test`.
