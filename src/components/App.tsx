@@ -9,8 +9,9 @@ function setInviteCookie(code: string) {
   document.cookie = `sb_invite=${encodeURIComponent(code)}; path=/; max-age=600; samesite=lax`;
 }
 
-function roleOf(user: { role?: string | null }): Role {
-  return user.role === "organizer" ? "organizer" : "founder";
+function roleOf(user: unknown): Role {
+  // better-auth's session user type doesn't declare `role`; read it defensively.
+  return (user as { role?: string | null } | null)?.role === "organizer" ? "organizer" : "founder";
 }
 
 type Role = "founder" | "organizer";

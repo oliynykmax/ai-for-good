@@ -18,10 +18,26 @@ export async function readSession(request: Request): Promise<SessionUser | null>
   };
 }
 
-/** Founders may only touch their own data; organizers may read any founder's. */
-export function requireSessionForUser(session: SessionUser | null, userEmail?: string): string | null {
-  if (!session) return "not authenticated";
-  if (!userEmail) return "userEmail required";
-  if (session.role !== "organizer" && session.email !== userEmail) return "forbidden";
-  return null;
+export type AuthCheck =
+  | { ok: true }
+  | { ok: false; status: number; error: string };
+
+/**
+ * Founders may only touch their own data; organizers may read any founder's.
+ * Returns a typed result so every caller maps the failure to the same status
+ * code (previously chat.ts collapsed everything to 403 while persistence.ts
+ * distinguished 401 vs 403).
+ */
+export function requireSessionForUser(session: SessionUser | null, userEmail?: string): AuthCheck {
+  if (!session) return { ok: false, status: 401, error: "not authenticated" };
+  if (!userEmail) return { ok: false, status: 400, error: "userEmail required" };
+  if (session.role !== "organizer" && session.email !== userEmail) {
+    return { ok: false, status: 403, error: "forbidden" };
+  }
+  return { ok: true };
+}
+
+/** Convenience: turn a failed AuthCheck straight into a JSON Response. */
+export function authErrorResponse(check: Extract<AuthCheck, { ok: false }>): Response {
+  return Response.json({ error: check.error }, { status: check.status });
 }
