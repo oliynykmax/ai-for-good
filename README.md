@@ -47,6 +47,18 @@ DB_PATH=./data/sprint-buddy.db
 
 The browser app does not silently fall back to canned AI replies. If OpenClaw is unavailable, chat shows an error so the demo does not accidentally pretend the live advisor is working.
 
+### Advisor RAG / embeddings
+
+Advisor grounding (Mårten, Paul Graham) is handled by **OpenClaw memory** on the
+gateway VM, not the app. Corpus files under `docs/advisors/` are synced into
+OpenClaw's `memory/` and indexed with an embeddings provider configured via
+`agents.defaults.memorySearch` in `openclaw.json`. The embeddings endpoint is any
+OpenAI-compatible `/v1/` API, set through the infra variables `embeddings_base_url`,
+`embeddings_model`, and `embeddings_api_key` (see `infra/terraform.tfvars.example`).
+DeepSeek (the chat model) has no embeddings API, so a separate embeddings key is
+required. A failed `openclaw memory index` now logs a warning instead of being
+silently ignored.
+
 ## Project Structure
 
 ```

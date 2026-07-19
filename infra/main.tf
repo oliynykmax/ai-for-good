@@ -44,6 +44,9 @@ resource "terraform_data" "render_startup_script" {
     deepseek_api_key       = var.deepseek_api_key
     openclaw_gateway_token = var.openclaw_gateway_token
     openclaw_port          = each.value.openclaw_port
+    embeddings_base_url    = var.embeddings_base_url
+    embeddings_model       = var.embeddings_model
+    embeddings_api_key     = var.embeddings_api_key
   }
 
   provisioner "local-exec" {
@@ -54,6 +57,9 @@ resource "terraform_data" "render_startup_script" {
         -e 's|__DEEPSEEK_API_KEY__|${var.deepseek_api_key}|g' \
         -e 's|__OPENCLAW_GATEWAY_TOKEN__|${var.openclaw_gateway_token}|g' \
         -e 's|__OPENCLAW_PORT__|${each.value.openclaw_port}|g' \
+        -e 's|__EMBEDDINGS_BASE_URL__|${var.embeddings_base_url}|g' \
+        -e 's|__EMBEDDINGS_MODEL__|${var.embeddings_model}|g' \
+        -e 's|__EMBEDDINGS_API_KEY__|${var.embeddings_api_key}|g' \
         "${path.module}/setup-openclaw.sh" > "${local.rendered_startup[each.key]}"
       chmod 700 "${local.rendered_startup[each.key]}"
     SH

@@ -8,6 +8,9 @@ OPENCLAW_STATE="$OPENCLAW_PREFIX/.openclaw"
 OPENCLAW_PORT="__OPENCLAW_PORT__"
 DEEPSEEK_API_KEY="__DEEPSEEK_API_KEY__"
 OPENCLAW_GATEWAY_TOKEN="__OPENCLAW_GATEWAY_TOKEN__"
+EMBEDDINGS_BASE_URL="__EMBEDDINGS_BASE_URL__"
+EMBEDDINGS_MODEL="__EMBEDDINGS_MODEL__"
+EMBEDDINGS_API_KEY="__EMBEDDINGS_API_KEY__"
 
 apt-get update -qq
 apt-get install -y -qq build-essential curl git jq sqlite3
@@ -26,7 +29,17 @@ cat > "$OPENCLAW_STATE/openclaw.json" <<CONFIG
       "models": { "deepseek/deepseek-v4-pro": { "alias": "Founder" } },
       "workspace": "$OPENCLAW_STATE/workspace",
       "thinkingDefault": "off",
-      "reasoningDefault": "off"
+      "reasoningDefault": "off",
+      "memorySearch": {
+        "enabled": true,
+        "provider": "openai-compatible",
+        "model": "$EMBEDDINGS_MODEL",
+        "sources": ["memory"],
+        "remote": {
+          "baseUrl": "$EMBEDDINGS_BASE_URL",
+          "apiKey": "$EMBEDDINGS_API_KEY"
+        }
+      }
     },
     "list": [
       {
@@ -130,8 +143,15 @@ if [ -d "$OPENCLAW_STATE/workspace/memory/advisors/docs/advisors" ]; then
     > "$OPENCLAW_STATE/workspace/memory/advisor-marten-mickos.md" || true
 fi
 
-env HOME="$OPENCLAW_PREFIX" OPENCLAW_CONFIG_PATH="$OPENCLAW_STATE/openclaw.json" \
-  "$OPENCLAW_PREFIX/bin/openclaw" memory index --force || true
+# Index advisor memory with the configured embeddings provider. Do not silently
+# swallow failures: a failed index means RAG grounding is broken, and we want that
+# visible in the provisioning logs rather than a gateway that answers ungrounded.
+if env HOME="$OPENCLAW_PREFIX" OPENCLAW_CONFIG_PATH="$OPENCLAW_STATE/openclaw.json" \
+    "$OPENCLAW_PREFIX/bin/openclaw" memory index --force; then
+  echo "OpenClaw memory indexed successfully."
+else
+  echo "WARNING: OpenClaw memory index failed — advisor RAG will be ungrounded. Check EMBEDDINGS_* config." >&2
+fi
 
 cat > /etc/systemd/system/openclaw-gateway.service <<SERVICE
 [Unit]
