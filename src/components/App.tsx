@@ -5,25 +5,11 @@ import { loadUserData, initUser, type UserData } from "../lib/persistence";
 
 type Role = "founder" | "organizer";
 
-type DemoUser = {
+type AuthUser = {
   email: string;
-  password: string;
   role: Role;
   name: string;
 };
-
-const DEMO_USERS: DemoUser[] = [
-  { email: "founder1@sprint.test", password: "demo-password", role: "founder", name: "Aino" },
-  { email: "founder2@sprint.test", password: "demo-password", role: "founder", name: "Elias" },
-  { email: "founder3@sprint.test", password: "demo-password", role: "founder", name: "Mika" },
-  { email: "founder4@sprint.test", password: "demo-password", role: "founder", name: "Sara" },
-  { email: "founder5@sprint.test", password: "demo-password", role: "founder", name: "Leena" },
-  { email: "founder6@sprint.test", password: "demo-password", role: "founder", name: "Oskari" },
-  { email: "founder7@sprint.test", password: "demo-password", role: "founder", name: "Nora" },
-  { email: "founder8@sprint.test", password: "demo-password", role: "founder", name: "Joonas" },
-  { email: "organizer1@sprint.test", password: "organizer-demo-password", role: "organizer", name: "Organizer" },
-  { email: "organizer2@sprint.test", password: "organizer-demo-password", role: "organizer", name: "Lead Coach" },
-];
 
 const STARTUP_TIPS = [
   "If your roadmap needs a legend, it is not a roadmap. It is a treasure map with burn rate.",
@@ -67,40 +53,40 @@ const STARTUP_TIPS = [
 ];
 
 export default function App() {
-  const [user, setUser] = useState<DemoUser | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [buddyStage, setBuddyStage] = useState<"login" | "docked">("login");
-  const [email, setEmail] = useState("founder1@sprint.test");
-  const [password, setPassword] = useState("demo-password");
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [userData, setUserData] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
 
+  const enterApp = useCallback(async (authUser: AuthUser) => {
+    try {
+      await initUser(authUser.email, authUser.name, authUser.role);
+      if (authUser.role === "founder") {
+        setUserData(await loadUserData(authUser.email));
+      }
+    } catch {
+      // Persistence hiccup shouldn't block entry; the app degrades gracefully.
+    }
+    setUser(authUser);
+    setBuddyStage("docked");
+  }, []);
+
   useEffect(() => {
     fetch("/api/session")
       .then((r) => r.json())
-      .then(async (data: { user: { email: string; name: string; role: string } | null }) => {
-        if (data.user) {
-          const demoUser = DEMO_USERS.find((u) => u.email === data.user!.email);
-          if (demoUser) {
-            try {
-              await initUser(demoUser.email, demoUser.name, demoUser.role);
-              if (demoUser.role === "founder") {
-                const loaded = await loadUserData(demoUser.email);
-                setUserData(loaded);
-              }
-              setUser(demoUser);
-              setBuddyStage("docked");
-            } catch {
-              setUser(demoUser);
-              setBuddyStage("docked");
-            }
-          }
-        }
+      .then(async (data: { user: AuthUser | null }) => {
+        if (data.user) await enterApp(data.user);
         setChecking(false);
       })
       .catch(() => setChecking(false));
-  }, []);
+  }, [enterApp]);
 
   const handleSignOut = useCallback(async () => {
     setUser(null);
@@ -109,47 +95,34 @@ export default function App() {
     fetch("/api/session", { method: "DELETE" }).catch(() => {});
   }, []);
 
-  const handleLogin = useCallback(async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = useCallback(async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const normalizedEmail = email.trim().toLowerCase();
-    const matchedUser = DEMO_USERS.find(
-      (demoUser) =>
-        demoUser.email === normalizedEmail &&
-        demoUser.password === password,
-    );
-
-    if (!matchedUser) {
-      setLoginError("Use one of the hardcoded demo accounts for this prototype.");
-      return;
-    }
-
     setLoading(true);
     setLoginError(null);
 
+    const endpoint = mode === "signup" ? "/api/signup" : "/api/session";
+    const payload = mode === "signup"
+      ? { email: email.trim().toLowerCase(), password, name: name.trim(), inviteCode: inviteCode.trim() || undefined }
+      : { email: email.trim().toLowerCase(), password };
+
     try {
-      const sessionResponse = await fetch("/api/session", {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: matchedUser.email, password }),
+        body: JSON.stringify(payload),
       });
-      if (!sessionResponse.ok) {
-        throw new Error("Could not start session.");
+      const data = (await res.json().catch(() => ({}))) as { user?: AuthUser; error?: string };
+      if (!res.ok || !data.user) {
+        setLoginError(data.error ?? "Something went wrong. Please try again.");
+        setLoading(false);
+        return;
       }
-
-      await initUser(matchedUser.email, matchedUser.name, matchedUser.role);
-      if (matchedUser.role === "founder") {
-        const data = await loadUserData(matchedUser.email);
-        setUserData(data);
-      }
-      setUser(matchedUser);
-      setBuddyStage("docked");
+      await enterApp(data.user);
     } catch {
-      setUser(matchedUser);
-      setBuddyStage("docked");
+      setLoginError("Network error. Please try again.");
     }
-
     setLoading(false);
-  }, [email, password]);
+  }, [mode, email, password, name, inviteCode, enterApp]);
 
   if (checking) {
     return (
@@ -177,10 +150,22 @@ export default function App() {
                 <span className="login-title-line login-title-line--os">Founder OS</span>
               </h1>
               <p style={{ margin: "-8px 0 18px", color: "var(--ink-sub)", fontSize: 14, lineHeight: 1.5 }}>
-                Meet Aalti!
+                {mode === "signup" ? "Create your Sprint Buddy account." : "Meet Aalti!"}
               </p>
 
-              <form className="login-form" onSubmit={handleLogin}>
+              <form className="login-form" onSubmit={handleSubmit}>
+                {mode === "signup" && (
+                  <label className="login-field">
+                    <span>Name</span>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      autoComplete="name"
+                      required
+                    />
+                  </label>
+                )}
                 <label className="login-field">
                   <span>Email</span>
                   <input
@@ -197,23 +182,35 @@ export default function App() {
                     type="password"
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="current-password"
+                    autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                    minLength={mode === "signup" ? 8 : undefined}
                     required
                   />
                 </label>
-                <div className="login-meta">
+                {mode === "signup" && (
+                  <label className="login-field">
+                    <span>Invite code <span style={{ color: "var(--ink-sub)", fontWeight: 400 }}>(if you have one)</span></span>
+                    <input
+                      type="text"
+                      value={inviteCode}
+                      onChange={(event) => setInviteCode(event.target.value)}
+                      autoComplete="off"
+                    />
+                  </label>
+                )}
+                {loginError && <p className="login-error" role="alert">{loginError}</p>}
+                <button className="login-submit" type="submit" disabled={loading}>
+                  {loading ? "Loading..." : mode === "signup" ? "Create account" : "Continue"}
+                </button>
+                <div className="login-meta" style={{ justifyContent: "center", marginTop: 12 }}>
                   <button
                     className="login-forgot"
                     type="button"
-                    onClick={() => setLoginError("Password reset is not available in this demo yet.")}
+                    onClick={() => { setMode(mode === "signup" ? "login" : "signup"); setLoginError(null); }}
                   >
-                    Forgot password?
+                    {mode === "signup" ? "Already have an account? Sign in" : "New here? Create an account"}
                   </button>
                 </div>
-                {loginError && <p className="login-error" role="alert">{loginError}</p>}
-                <button className="login-submit" type="submit" disabled={loading}>
-                  {loading ? "Loading..." : "Continue"}
-                </button>
               </form>
             </div>
           </section>

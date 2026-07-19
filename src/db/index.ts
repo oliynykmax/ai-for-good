@@ -236,3 +236,66 @@ export function ensureUser(email: string, name: string, role: "founder" | "organ
     { $email: email, $name: name, $role: role },
   );
 }
+
+// --- Auth ---
+
+export type UserRow = {
+  email: string;
+  name: string;
+  role: "founder" | "organizer";
+  password_hash: string | null;
+};
+
+export function getUser(email: string): UserRow | null {
+  const db = getDb();
+  return db
+    .query("SELECT email, name, role, password_hash FROM users WHERE email = $email")
+    .get({ $email: email }) as UserRow | null;
+}
+
+export function createUser(
+  email: string,
+  name: string,
+  role: "founder" | "organizer",
+  passwordHash: string,
+): void {
+  const db = getDb();
+  db.run(
+    `INSERT INTO users (email, name, role, password_hash) VALUES ($email, $name, $role, $hash)`,
+    { $email: email, $name: name, $role: role, $hash: passwordHash },
+  );
+}
+
+const SESSION_TTL_DAYS = 30;
+
+export function createSession(email: string): { token: string; expiresAt: Date } {
+  const db = getDb();
+  const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
+  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000);
+  db.run(
+    `INSERT INTO sessions (token, user_email, expires_at) VALUES ($token, $email, $exp)`,
+    { $token: token, $email: email, $exp: expiresAt.toISOString() },
+  );
+  return { token, expiresAt };
+}
+
+export function getSessionUser(token: string): { email: string; name: string; role: "founder" | "organizer" } | null {
+  const db = getDb();
+  const row = db
+    .query(
+      `SELECT u.email, u.name, u.role, s.expires_at
+         FROM sessions s JOIN users u ON u.email = s.user_email
+        WHERE s.token = $token`,
+    )
+    .get({ $token: token }) as { email: string; name: string; role: "founder" | "organizer"; expires_at: string } | null;
+  if (!row) return null;
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    deleteSession(token);
+    return null;
+  }
+  return { email: row.email, name: row.name, role: row.role };
+}
+
+export function deleteSession(token: string): void {
+  getDb().run("DELETE FROM sessions WHERE token = $token", { $token: token });
+}

@@ -1,55 +1,36 @@
 import type { APIRoute } from "astro";
-
-const DEMO_USERS = [
-  { email: "founder1@sprint.test", password: "demo-password", role: "founder", name: "Aino" },
-  { email: "founder2@sprint.test", password: "demo-password", role: "founder", name: "Elias" },
-  { email: "founder3@sprint.test", password: "demo-password", role: "founder", name: "Mika" },
-  { email: "founder4@sprint.test", password: "demo-password", role: "founder", name: "Sara" },
-  { email: "founder5@sprint.test", password: "demo-password", role: "founder", name: "Leena" },
-  { email: "founder6@sprint.test", password: "demo-password", role: "founder", name: "Oskari" },
-  { email: "founder7@sprint.test", password: "demo-password", role: "founder", name: "Nora" },
-  { email: "founder8@sprint.test", password: "demo-password", role: "founder", name: "Joonas" },
-  { email: "organizer1@sprint.test", password: "organizer-demo-password", role: "organizer", name: "Organizer" },
-  { email: "organizer2@sprint.test", password: "organizer-demo-password", role: "organizer", name: "Lead Coach" },
-] as const;
-
-function isHttps(request: Request): boolean {
-  return new URL(request.url).protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
-}
+import { getUser, createSession, deleteSession } from "../../db/index";
+import { readSession, setSessionCookie, clearSessionCookie, readToken } from "../../lib/server-auth";
 
 export const POST: APIRoute = async ({ cookies, request }) => {
-  const body = await request.json() as { email: string; password: string };
+  const body = (await request.json().catch(() => ({}))) as { email?: string; password?: string };
   if (!body.email) return Response.json({ error: "email required" }, { status: 400 });
   if (!body.password) return Response.json({ error: "password required" }, { status: 400 });
 
   const email = body.email.trim().toLowerCase();
-  const demoUser = DEMO_USERS.find((user) => user.email === email && user.password === body.password);
-  if (!demoUser) return Response.json({ error: "invalid credentials" }, { status: 401 });
+  const user = getUser(email);
 
-  cookies.set("session_user", JSON.stringify({ email: demoUser.email, name: demoUser.name, role: demoUser.role }), {
-    path: "/",
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 30,
-    secure: isHttps(request),
-  });
+  // Verify against the stored Argon2 hash. Run a dummy verify on unknown users so
+  // response timing doesn't reveal whether an account exists.
+  const hash = user?.password_hash ?? "$argon2id$v=19$m=65536,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+  const ok = await Bun.password.verify(body.password, hash).catch(() => false);
+  if (!user || !user.password_hash || !ok) {
+    return Response.json({ error: "invalid credentials" }, { status: 401 });
+  }
 
-  return Response.json({ ok: true });
+  const { token, expiresAt } = createSession(user.email);
+  setSessionCookie(cookies, request, token, expiresAt);
+  return Response.json({ user: { email: user.email, name: user.name, role: user.role } });
 };
 
 export const GET: APIRoute = async ({ cookies }) => {
-  const raw = cookies.get("session_user");
-  if (!raw || !raw.value) return Response.json({ user: null });
-
-  try {
-    const user = JSON.parse(raw.value) as { email: string; name: string; role: string };
-    return Response.json({ user });
-  } catch {
-    return Response.json({ user: null });
-  }
+  const user = readSession(cookies);
+  return Response.json({ user });
 };
 
 export const DELETE: APIRoute = async ({ cookies }) => {
-  cookies.delete("session_user", { path: "/" });
+  const token = readToken(cookies);
+  if (token) deleteSession(token);
+  clearSessionCookie(cookies);
   return Response.json({ ok: true });
 };

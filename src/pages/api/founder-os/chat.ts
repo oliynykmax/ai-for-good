@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 import { getSprintContext } from "../../../lib/sprint-context";
 import { buildCheckinPrompt } from "../../../lib/prompts/checkin";
 import { getLastCheckin, upsertCheckin } from "../../../db";
+import { readSession } from "../../../lib/server-auth";
 
 const CHECKIN_TAG_RE = /\n*\[CHECKIN_SUMMARY\]:\s*(.+?)(?=\n*\[CHECKIN_SIGNAL\]:|\s*$)/ms;
 const CHECKIN_SIGNAL_RE = /\n*\[CHECKIN_SIGNAL\]:\s*(.+?)\s*$/m;
@@ -154,23 +155,6 @@ const PERSONALITY_MODELS: Record<string, string> = {
   marten: "openclaw/marten",
   paul: "openclaw/paul",
 };
-
-type SessionUser = {
-  email: string;
-  role: "founder" | "organizer";
-};
-
-function readSession(cookies: Parameters<APIRoute>[0]["cookies"]): SessionUser | null {
-  const raw = cookies.get("session_user")?.value;
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as SessionUser;
-    if (!parsed.email || !parsed.role) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
 function openClawUrlFor(userEmail?: string): string {
   const url = userEmail ? FOUNDER_OPENCLAW_URLS[userEmail.toLowerCase()] : undefined;

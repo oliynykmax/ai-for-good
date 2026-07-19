@@ -6,17 +6,23 @@
 
 An AI companion for Aalto Founder Sprint participants — a coach in their pocket available 24/7 throughout their 15-week journey. First advisor: Mårten Mickos (Head of Aalto Founder School, ex-CEO MySQL & HackerOne).
 
-## Demo Logins
+## Authentication
 
-Use these accounts for the hackathon demo:
+Real accounts with Argon2-hashed passwords (`Bun.password`) and server-side
+sessions. The browser only ever holds an opaque, random session id in an
+`httpOnly` cookie (`__Host-session` over HTTPS, `session_token` on local HTTP) —
+no tokens in JavaScript, and logout deletes the session row server-side.
 
-| Role | Email | Password | Notes |
-|---|---|---|---|
-| Founder | `founder1@sprint.test` | `founder123` | Default shared OpenClaw route |
-| Founder | `founder2@sprint.test` | `founder123` | Founder-specific OpenClaw route when `OPENCLAW_URL_FOUNDER2` is set |
-| Organizer | `organizer1@sprint.test` | `organizer123` | Coach/cohort view |
+- **Founders** self-register at the login screen (Create an account). Set
+  `SIGNUP_INVITE_CODE` to gate registration to a specific cohort.
+- **Organizers** are provisioned by an admin (they cannot self-register):
 
-This is password-checked demo auth, not production authentication.
+  ```sh
+  DB_PATH=/opt/sprint-buddy-data/sprint-buddy.db \
+    bun scripts/create-user.ts coach@example.com "Lead Coach" organizer
+  ```
+
+  Omit the password argument to have a strong one generated and printed once.
 
 ## Environment
 

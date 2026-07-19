@@ -14,31 +14,7 @@ import {
   getWorkingGenius,
   upsertWorkingGenius,
 } from "../../db/index";
-
-type SessionUser = {
-  email: string;
-  name: string;
-  role: "founder" | "organizer";
-};
-
-function readSession(cookies: Parameters<APIRoute>[0]["cookies"]): SessionUser | null {
-  const raw = cookies.get("session_user")?.value;
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as SessionUser;
-    if (!parsed.email || !parsed.role) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function requireSessionForUser(session: SessionUser | null, userEmail?: string) {
-  if (!session) return "not authenticated";
-  if (!userEmail) return "userEmail required";
-  if (session.role !== "organizer" && session.email !== userEmail) return "forbidden";
-  return null;
-}
+import { readSession, requireSessionForUser } from "../../lib/server-auth";
 
 export const POST: APIRoute = async ({ cookies, request }) => {
   try {
