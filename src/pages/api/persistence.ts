@@ -18,7 +18,7 @@ import { readSession, requireSessionForUser } from "../../lib/server-auth";
 
 export const POST: APIRoute = async ({ cookies, request }) => {
   try {
-    const session = readSession(cookies);
+    const session = await readSession(request);
     const body = await request.json() as {
       action: string;
       user?: string;
@@ -136,7 +136,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
 export const GET: APIRoute = async ({ cookies, request }) => {
   try {
-    const session = readSession(cookies);
+    const session = await readSession(request);
     const url = new URL(request.url);
     const resource = url.searchParams.get("resource");
     const userEmail = url.searchParams.get("user");

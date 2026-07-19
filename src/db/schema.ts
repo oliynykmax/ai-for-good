@@ -4,30 +4,17 @@ export function initSchema(db: Database) {
   db.run("PRAGMA journal_mode=WAL");
   db.run("PRAGMA foreign_keys=ON");
 
+  // App-side user mirror keyed by email. Authentication (credentials, sessions,
+  // OAuth accounts) is owned by Better Auth in its own user/session/account/
+  // verification tables; this row exists so app data FKs can key on email.
   db.run(`
     CREATE TABLE IF NOT EXISTS users (
       email TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       role TEXT NOT NULL CHECK(role IN ('founder', 'organizer')),
-      password_hash TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `);
-
-  // Migrate older demo databases that predate real auth: add columns if missing.
-  const userCols = (db.query("PRAGMA table_info(users)").all() as { name: string }[]).map((c) => c.name);
-  if (!userCols.includes("password_hash")) db.run("ALTER TABLE users ADD COLUMN password_hash TEXT");
-  if (!userCols.includes("created_at")) db.run("ALTER TABLE users ADD COLUMN created_at TEXT");
-
-  db.run(`
-    CREATE TABLE IF NOT EXISTS sessions (
-      token TEXT PRIMARY KEY,
-      user_email TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE,
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      expires_at TEXT NOT NULL
-    )
-  `);
-  db.run("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_email)");
 
   db.run(`
     CREATE TABLE IF NOT EXISTS threads (

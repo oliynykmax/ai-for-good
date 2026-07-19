@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { getSprintContext } from "../../../lib/sprint-context";
 import { buildCheckinPrompt } from "../../../lib/prompts/checkin";
 import { getLastCheckin, upsertCheckin } from "../../../db";
-import { readSession } from "../../../lib/server-auth";
+import { readSession, requireSessionForUser } from "../../../lib/server-auth";
 
 const CHECKIN_TAG_RE = /\n*\[CHECKIN_SUMMARY\]:\s*(.+?)(?=\n*\[CHECKIN_SIGNAL\]:|\s*$)/ms;
 const CHECKIN_SIGNAL_RE = /\n*\[CHECKIN_SIGNAL\]:\s*(.+?)\s*$/m;
@@ -198,7 +198,7 @@ function buildSystem(body: {
 
 export const POST: APIRoute = async ({ cookies, request }) => {
   try {
-    const session = readSession(cookies);
+    const session = await readSession(request);
     if (!session) return Response.json({ error: "not authenticated" }, { status: 401 });
 
     const body = await request.json() as {
@@ -212,7 +212,9 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       stream?: boolean;
     };
 
-    if (body.userEmail && session.role !== "organizer" && session.email !== body.userEmail) {
+    // chat may run without a target userEmail (defaults to the shared gateway);
+    // only enforce ownership when one is supplied.
+    if (body.userEmail && requireSessionForUser(session, body.userEmail)) {
       return Response.json({ error: "forbidden" }, { status: 403 });
     }
 

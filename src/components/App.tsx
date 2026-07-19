@@ -2,6 +2,16 @@ import React, { useState, useCallback, useEffect, useRef } from "react";
 import SprintBuddyCube from "./SprintBuddyCube";
 import FounderOS from "./FounderOS";
 import { loadUserData, initUser, type UserData } from "../lib/persistence";
+import { authClient } from "../lib/auth-client";
+
+function setInviteCookie(code: string) {
+  // Non-secret, short-lived gate read by the server's create-user hook.
+  document.cookie = `sb_invite=${encodeURIComponent(code)}; path=/; max-age=600; samesite=lax`;
+}
+
+function roleOf(user: { role?: string | null }): Role {
+  return user.role === "organizer" ? "organizer" : "founder";
+}
 
 type Role = "founder" | "organizer";
 
@@ -80,44 +90,44 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // Surface an OAuth error passed back as ?authError=... and clean the URL.
+    // Surface an OAuth error Better Auth passes back as ?error=... and clean the URL.
     const params = new URLSearchParams(window.location.search);
-    const authError = params.get("authError");
-    if (authError) {
-      const messages: Record<string, string> = {
-        invite_required: "You need a valid invite code to create an account with Google.",
-        google_failed: "Google sign-in failed. Please try again.",
-        google_unavailable: "Google sign-in is not available right now.",
-      };
-      setLoginError(messages[authError] ?? "Sign-in failed. Please try again.");
+    if (params.get("error")) {
+      setLoginError("Sign-in failed. If creating a new account, a valid invite code is required.");
       window.history.replaceState({}, "", window.location.pathname);
     }
 
-    fetch("/api/session")
+    fetch("/api/config")
       .then((r) => r.json())
-      .then(async (data: { user: AuthUser | null; googleEnabled?: boolean }) => {
-        setGoogleEnabled(Boolean(data.googleEnabled));
-        if (data.user) await enterApp(data.user);
+      .then((c: { googleEnabled?: boolean }) => setGoogleEnabled(Boolean(c.googleEnabled)))
+      .catch(() => {});
+
+    authClient
+      .getSession()
+      .then(async ({ data }) => {
+        if (data?.user?.email) {
+          await enterApp({ email: data.user.email, name: data.user.name ?? data.user.email, role: roleOf(data.user) });
+        }
         setChecking(false);
       })
       .catch(() => setChecking(false));
   }, [enterApp]);
 
-  const handleGoogle = useCallback(() => {
-    // Signup via Google needs a valid-length invite; login (existing user) doesn't.
+  const handleGoogle = useCallback(async () => {
+    // Signup via Google needs a valid invite; existing users log in with one click.
     if (mode === "signup" && inviteCode.length !== 6) {
       setLoginError("Enter your 6-character invite code before continuing with Google.");
       return;
     }
-    const q = inviteCode.length === 6 ? `?invite=${encodeURIComponent(inviteCode)}` : "";
-    window.location.href = `/api/auth/google${q}`;
+    if (inviteCode.length === 6) setInviteCookie(inviteCode);
+    await authClient.signIn.social({ provider: "google", callbackURL: "/" });
   }, [mode, inviteCode]);
 
   const handleSignOut = useCallback(async () => {
     setUser(null);
     setUserData(null);
     setBuddyStage("login");
-    fetch("/api/session", { method: "DELETE" }).catch(() => {});
+    authClient.signOut().catch(() => {});
   }, []);
 
   const handleSubmit = useCallback(async (event: React.FormEvent<HTMLFormElement>) => {
@@ -125,24 +135,32 @@ export default function App() {
     setLoading(true);
     setLoginError(null);
 
-    const endpoint = mode === "signup" ? "/api/signup" : "/api/session";
-    const payload = mode === "signup"
-      ? { email: email.trim().toLowerCase(), password, name: name.trim(), inviteCode: inviteCode.trim() || undefined }
-      : { email: email.trim().toLowerCase(), password };
-
+    const em = email.trim().toLowerCase();
     try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json().catch(() => ({}))) as { user?: AuthUser; error?: string };
-      if (!res.ok || !data.user) {
-        setLoginError(data.error ?? "Something went wrong. Please try again.");
-        setLoading(false);
-        return;
+      if (mode === "signup") {
+        setInviteCookie(inviteCode.trim());
+        const { data, error } = await authClient.signUp.email({
+          email: em,
+          password,
+          name: name.trim(),
+          // Forwarded to the server invite-gating hook via request body.
+          inviteCode: inviteCode.trim().toUpperCase(),
+        } as Parameters<typeof authClient.signUp.email>[0]);
+        if (error || !data?.user) {
+          setLoginError(error?.message ?? "Could not create account.");
+          setLoading(false);
+          return;
+        }
+        await enterApp({ email: data.user.email, name: data.user.name ?? em, role: roleOf(data.user) });
+      } else {
+        const { data, error } = await authClient.signIn.email({ email: em, password });
+        if (error || !data?.user) {
+          setLoginError(error?.message ?? "Invalid email or password.");
+          setLoading(false);
+          return;
+        }
+        await enterApp({ email: data.user.email, name: data.user.name ?? em, role: roleOf(data.user) });
       }
-      await enterApp(data.user);
     } catch {
       setLoginError("Network error. Please try again.");
     }
@@ -291,15 +309,9 @@ function CodeInput({ value, onChange }: { value: string; onChange: (v: string) =
   };
 
   const handleChange = (i: number, raw: string) => {
-    const clean = raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+    // Single-box typing; whole-code paste is handled by handlePaste.
+    const clean = raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 1);
     if (!clean) return;
-    if (clean.length > 1) {
-      // Handle paste of a whole code into one box.
-      const merged = (value.slice(0, i) + clean).replace(/[^A-Z0-9]/g, "").slice(0, CODE_LEN);
-      onChange(merged);
-      refs.current[Math.min(merged.length, CODE_LEN - 1)]?.focus();
-      return;
-    }
     setAt(i, clean);
     if (i < CODE_LEN - 1) refs.current[i + 1]?.focus();
   };

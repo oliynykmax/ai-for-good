@@ -6,7 +6,8 @@
     "dev": "astro dev --host 0.0.0.0",
     "build": "astro build",
     "preview": "astro preview --host 0.0.0.0",
-    "start": "bun ./dist/server/entry.mjs"
+    "start": "bun ./dist/server/entry.mjs",
+    "auth:migrate": "bun scripts/auth-migrate.ts"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.9",
@@ -19,6 +20,7 @@
     "@types/react": "^19.2.15",
     "@types/react-dom": "^19.2.3",
     "astro": "^6.3.7",
+    "better-auth": "^1.6.23",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
   }

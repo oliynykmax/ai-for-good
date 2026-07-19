@@ -8,18 +8,29 @@ An AI companion for Aalto Founder Sprint participants — a coach in their pocke
 
 ## Authentication
 
-Real accounts with Argon2-hashed passwords (`Bun.password`) and server-side
-sessions. The browser only ever holds an opaque, random session id in an
-`httpOnly` cookie (`__Host-session` over HTTPS, `session_token` on local HTTP) —
-no tokens in JavaScript, and logout deletes the session row server-side.
+Auth is handled by [Better Auth](https://better-auth.com): email/password (hashed),
+optional Google OAuth, and server-side sessions in an `httpOnly` cookie (no tokens
+in JavaScript). It uses `bun:sqlite` and stores its own `user`/`session`/`account`/
+`verification` tables in the same database; a mirror row in the app `users` table
+(keyed by email) is kept in sync via a create hook so app-data FKs work.
 
-- **Founders** self-register at the login screen (Create an account). A cohort
-  **invite code is required**: set `SIGNUP_INVITE_CODE` to the cohort's code, and
-  every signup must supply it. If `SIGNUP_INVITE_CODE` is unset, signup is closed.
+Run the schema migration after deploy or any auth config change:
+
+```sh
+DB_PATH=/opt/sprint-buddy-data/sprint-buddy.db bun run auth:migrate
+```
+
+- **Founders** self-register (Create an account). A cohort **invite code is
+  required**: set `SIGNUP_INVITE_CODE` to the 6-character cohort code. Signup fails
+  closed if it is unset. The same gate applies to new Google accounts; existing
+  users sign in with one click.
+- **Google OAuth** appears automatically when `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET` are set. Authorized redirect URI:
+  `<origin>/api/auth/callback/google`.
 - **Organizers** are provisioned by an admin (they cannot self-register):
 
   ```sh
-  DB_PATH=/opt/sprint-buddy-data/sprint-buddy.db \
+  DB_PATH=/opt/sprint-buddy-data/sprint-buddy.db SIGNUP_INVITE_CODE=ABC123 \
     bun scripts/create-user.ts coach@example.com "Lead Coach" organizer
   ```
 
