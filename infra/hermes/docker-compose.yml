@@ -1,0 +1,53 @@
+# Hermes gateway — primary chat backend for Sprint Buddy.
+#
+# Exposes an OpenAI-compatible POST /v1/chat/completions on port 8642, gated by
+# API_SERVER_KEY. The Sprint Buddy app points CHAT_PRIMARY_URL at
+# http://<this-host>:8642/v1/chat/completions and CHAT_PRIMARY_TOKEN at
+# API_SERVER_KEY.
+#
+# Usage:
+#   HERMES_UID=$(id -u) HERMES_GID=$(id -g) docker compose up -d
+#
+# NOTE (not yet validated on a live VM): the upstream model/provider selection
+# and the Hindsight memory (advisor RAG) service still need to be finished on the
+# box — see README.md in this folder. This compose gets the gateway + API server
+# up; RAG grounding is a follow-up.
+
+services:
+  hermes:
+    image: nousresearch/hermes-agent:latest
+    container_name: hermes
+    restart: unless-stopped
+    # Host networking so the API server binds 8642 directly (matches upstream compose).
+    network_mode: host
+    volumes:
+      - ./data/hermes:/opt/data
+    environment:
+      - HERMES_UID=${HERMES_UID:-10000}
+      - HERMES_GID=${HERMES_GID:-10000}
+      # Expose the OpenAI-compatible API server (off by default). Both required.
+      - API_SERVER_HOST=0.0.0.0
+      - API_SERVER_KEY=${API_SERVER_KEY:?set API_SERVER_KEY - this is CHAT_PRIMARY_TOKEN in the app}
+      - API_SERVER_PORT=8642
+      # Upstream model provider. Hermes is model-agnostic; set the provider key
+      # here and select the model via `hermes setup` (or config) on first run.
+      # For DeepSeek:
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      # Or route through OpenRouter / OpenAI instead:
+      # - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      # - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    command: ["gateway", "run"]
+
+  # Hindsight — local-embeddings memory for advisor RAG (bge-small + reranker +
+  # embedded Postgres). TODO: pin an image/tag and wire Hermes to it via
+  # `hermes memory setup hindsight` pointing at this service. Left commented until
+  # validated on a live box so the compose above still stands up cleanly.
+  #
+  # hindsight:
+  #   image: <hindsight-image:tag>
+  #   container_name: hindsight
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ./data/hindsight:/data
+  #   ports:
+  #     - "127.0.0.1:8080:8080"

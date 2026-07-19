@@ -28,3 +28,8 @@ openclaw_instances = {
 
 openclaw_gateway_token = "replace-with-gateway-token"
 deepseek_api_key       = "replace-with-deepseek-api-key"
+
+# Embeddings for OpenClaw memory (advisor RAG). Any OpenAI-compatible /v1/ endpoint.
+embeddings_base_url = "https://api.openai.com/v1/"
+embeddings_model    = "text-embedding-3-small"
+embeddings_api_key  = "replace-with-embeddings-api-key"

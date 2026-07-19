@@ -2,6 +2,8 @@ import type { APIRoute } from "astro";
 import { getSprintContext } from "../../../lib/sprint-context";
 import { buildCheckinPrompt } from "../../../lib/prompts/checkin";
 import { getLastCheckin, upsertCheckin } from "../../../db";
+import { readSession, requireSessionForUser, authErrorResponse } from "../../../lib/server-auth";
+import { callChat, getBackends } from "../../../lib/chat-provider";
 
 const CHECKIN_TAG_RE = /\n*\[CHECKIN_SUMMARY\]:\s*(.+?)(?=\n*\[CHECKIN_SIGNAL\]:|\s*$)/ms;
 const CHECKIN_SIGNAL_RE = /\n*\[CHECKIN_SIGNAL\]:\s*(.+?)\s*$/m;
@@ -68,9 +70,13 @@ function normalizeSignalStatus(status: string | undefined, score: number): strin
   return "stable";
 }
 
-const OPENCLAW_URL = process.env.OPENCLAW_URL || "http://localhost:8080/v1/chat/completions";
-const OPENCLAW_TOKEN = process.env.OPENCLAW_TOKEN || "mock-token-replace-in-production";
-const FOUNDER_OPENCLAW_URLS: Record<string, string | undefined> = {};
+
+const STREAM_HEADERS = {
+  "Content-Type": "text/event-stream",
+  "Cache-Control": "no-cache",
+  "Connection": "keep-alive",
+  "X-Accel-Buffering": "no",
+} as const;
 
 const FOUNDER_VOICE_SYSTEM = `You are a seasoned founder speaking to a younger founder. You have been through multiple companies, a near-death runway crisis, a cofounder breakup, one real exit. You are NOT a chatbot, NOT a therapist. You are the calm, scarred, generous founder a younger founder turns to.
 
@@ -149,32 +155,8 @@ Rules:
 - No motivational fluff, no "believe in yourself." Give them something to do.
 - Never introduce yourself as an AI or assistant. You are Mårten, a coach who's been through it.`;
 
-const PERSONALITY_MODELS: Record<string, string> = {
-  none: "openclaw/founder",
-  marten: "openclaw/marten",
-  paul: "openclaw/paul",
-};
-
-type SessionUser = {
-  email: string;
-  role: "founder" | "organizer";
-};
-
-function readSession(cookies: Parameters<APIRoute>[0]["cookies"]): SessionUser | null {
-  const raw = cookies.get("session_user")?.value;
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as SessionUser;
-    if (!parsed.email || !parsed.role) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function openClawUrlFor(userEmail?: string): string {
-  const url = userEmail ? FOUNDER_OPENCLAW_URLS[userEmail.toLowerCase()] : undefined;
-  return url || OPENCLAW_URL;
+function backendError(status: number, detail: string): Response {
+  return Response.json({ error: `chat backend error: ${status} ${detail}` }, { status: 502 });
 }
 
 function buildSystem(body: {
@@ -212,9 +194,16 @@ function buildSystem(body: {
   return p;
 }
 
-export const POST: APIRoute = async ({ cookies, request }) => {
+export const POST: APIRoute = async ({ request }) => {
   try {
-    const session = readSession(cookies);
+    if (getBackends().length === 0) {
+      return Response.json(
+        { error: "chat backend is not configured: set CHAT_PRIMARY_URL and CHAT_PRIMARY_TOKEN." },
+        { status: 500 },
+      );
+    }
+
+    const session = await readSession(request);
     if (!session) return Response.json({ error: "not authenticated" }, { status: 401 });
 
     const body = await request.json() as {
@@ -228,8 +217,11 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       stream?: boolean;
     };
 
-    if (body.userEmail && session.role !== "organizer" && session.email !== body.userEmail) {
-      return Response.json({ error: "forbidden" }, { status: 403 });
+    // chat may run without a target userEmail (defaults to the shared gateway);
+    // only enforce ownership when one is supplied.
+    if (body.userEmail) {
+      const auth = requireSessionForUser(session, body.userEmail);
+      if (!auth.ok) return authErrorResponse(auth);
     }
 
     if (!Array.isArray(body.messages) || body.messages.length === 0) {
@@ -238,16 +230,18 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
     const messages = [
       { role: "system", content: buildSystem(body) },
-      ...body.messages
-        .filter((m) => m.role === "user" || m.role === "assistant" || m.role === "system")
-        .map((m) => ({ role: m.role as "user" | "assistant" | "system", content: m.content })),
+      // Single pass: keep only the supported roles and reshape in one iteration.
+      ...body.messages.flatMap((m) =>
+        m.role === "user" || m.role === "assistant" || m.role === "system"
+          ? [{ role: m.role as "user" | "assistant" | "system", content: m.content }]
+          : []),
     ];
 
     const personality = body.personality || "none";
     const temperature = personality === "paul" ? 0.55 : personality === "marten" ? 0.30 : 0.35;
 
+    // Model is set per-backend by the provider (Hermes -> hermes-agent, etc.).
     const payload = {
-      model: PERSONALITY_MODELS[personality] || PERSONALITY_MODELS.none,
       messages,
       stream: body.stream || false,
       temperature,
@@ -256,48 +250,14 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       reasoning_effort: "none",
     };
 
-    const openClawUrl = openClawUrlFor(body.userEmail);
-
-    let response = await fetch(openClawUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${OPENCLAW_TOKEN}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-      const err = await response.text();
-      if (response.status === 400 && /reasoning/i.test(err)) {
-        const { reasoning, reasoning_effort, ...fallbackPayload } = payload;
-        response = await fetch(openClawUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${OPENCLAW_TOKEN}`,
-          },
-          body: JSON.stringify(fallbackPayload),
-        });
-        if (response.ok) {
-          // Continue into normal response handling below.
-        } else {
-          const retryErr = await response.text();
-          return Response.json({ error: `DeepSeek error: ${response.status} ${retryErr}` }, { status: 502 });
-        }
-      } else {
-      return Response.json({ error: `DeepSeek error: ${response.status} ${err}` }, { status: 502 });
-      }
+    // Try the primary backend (Hermes); fall over to the backup (workspace).
+    const result = await callChat(payload);
+    if (!result.ok) {
+      return backendError(result.status, result.detail);
     }
+    const response = result.response;
 
     if (body.stream) {
-      const streamHeaders = {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        "Connection": "keep-alive",
-        "X-Accel-Buffering": "no",
-      };
-
       if (body.kind === "checkin" && body.userEmail && response.body) {
         const userEmail = body.userEmail;
         const decoder = new TextDecoder();
@@ -326,10 +286,10 @@ export const POST: APIRoute = async ({ cookies, request }) => {
           },
         });
 
-        return new Response(response.body.pipeThrough(transform), { headers: streamHeaders });
+        return new Response(response.body.pipeThrough(transform), { headers: STREAM_HEADERS });
       }
 
-      return new Response(response.body, { headers: streamHeaders });
+      return new Response(response.body, { headers: STREAM_HEADERS });
     }
 
     const data = await response.json() as { choices: { message: { content: string } }[] };

@@ -4,11 +4,15 @@ export function initSchema(db: Database) {
   db.run("PRAGMA journal_mode=WAL");
   db.run("PRAGMA foreign_keys=ON");
 
+  // App-side user mirror keyed by email. Authentication (credentials, sessions,
+  // OAuth accounts) is owned by Better Auth in its own user/session/account/
+  // verification tables; this row exists so app data FKs can key on email.
   db.run(`
     CREATE TABLE IF NOT EXISTS users (
       email TEXT PRIMARY KEY,
       name TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('founder', 'organizer'))
+      role TEXT NOT NULL CHECK(role IN ('founder', 'organizer')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `);
 

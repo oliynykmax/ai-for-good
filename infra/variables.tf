@@ -25,3 +25,21 @@ variable "deepseek_api_key" {
   description = "DeepSeek API key for the OpenClaw provider."
   sensitive   = true
 }
+
+variable "embeddings_base_url" {
+  type        = string
+  description = "OpenAI-compatible /v1/ base URL for OpenClaw memory embeddings (e.g. https://api.openai.com/v1/)."
+  default     = "https://api.openai.com/v1/"
+}
+
+variable "embeddings_model" {
+  type        = string
+  description = "Embedding model id used by OpenClaw memory search."
+  default     = "text-embedding-3-small"
+}
+
+variable "embeddings_api_key" {
+  type        = string
+  description = "API key for the OpenAI-compatible embeddings endpoint used by OpenClaw memory."
+  sensitive   = true
+}

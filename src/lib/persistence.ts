@@ -1,50 +1,13 @@
-export type Msg = { role: "user" | "assistant"; content: string };
-export type Personality = "none" | "paul" | "marten";
+import type {
+  Msg,
+  Personality,
+  Thread,
+  Decision,
+  UserData,
+  WorkingGenius,
+} from "./types";
 
-export type Thread = {
-  id: string;
-  title: string;
-  theme: string;
-  state: "panic" | "thinking" | "venting";
-  lastAt: string;
-  messages: Msg[];
-  personality?: Personality;
-};
-
-export type Decision = {
-  id: string;
-  summary: string;
-  door: "reversible" | "one-way";
-  status: "open" | "closed";
-  at: string;
-  theme: string;
-  threadId?: string;
-  outcome?: string;
-};
-
-export type Checkin = {
-  id: string;
-  refDecisionId: string | null;
-  theme?: string;
-  prompt: string;
-  suggestions?: string[];
-  questions?: Array<{ text: string; suggestions?: string[] }>;
-  mood?: number;
-};
-
-export type UserData = {
-  threads: Thread[];
-  decisions: Decision[];
-  checkins: Checkin[];
-  visits: number;
-  workingGenius?: WorkingGenius;
-};
-
-export type WorkingGenius = {
-  primary: string;
-  counts: Record<string, number>;
-  completedAt: string;
-};
+export type { Msg, Personality, Thread, Decision, Checkin, UserData, WorkingGenius } from "./types";
 
 async function post(body: Record<string, unknown>) {
   const res = await fetch("/api/persistence", {
@@ -92,7 +55,7 @@ export async function loadUserData(userEmail: string): Promise<UserData> {
       id: t.id,
       title: t.title,
       theme: t.theme,
-      state: t.state,
+      state: t.state as Thread["state"],
       lastAt: t.last_at,
       personality: (t.personality || "none") as Personality,
       messages: t.messages || [],
@@ -160,24 +123,6 @@ export async function saveDecision(userEmail: string, decision: Decision) {
       at: decision.at,
     },
   });
-}
-
-export async function saveCheckin(userEmail: string, checkin: Checkin) {
-  await post({
-    action: "save-checkin",
-    userEmail,
-    checkin: {
-      id: checkin.id,
-      theme: checkin.theme,
-      prompt: checkin.prompt,
-      mood: checkin.mood,
-      refDecisionId: checkin.refDecisionId,
-    },
-  });
-}
-
-export async function removeCheckin(userEmail: string, checkinId: string) {
-  await post({ action: "delete-checkin", userEmail, checkinId });
 }
 
 export async function bumpVisits(userEmail: string): Promise<number> {

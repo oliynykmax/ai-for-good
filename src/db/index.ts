@@ -10,7 +10,8 @@ export function getDb(): Database {
   if (_db) return _db;
 
   const dir = DB_PATH.substring(0, DB_PATH.lastIndexOf("/"));
-  if (dir && !dir.startsWith(".")) {
+  // Create the parent dir for any path with one (including relative "./data").
+  if (dir && dir !== ".") {
     try { mkdirSync(dir, { recursive: true }); } catch {}
   }
 

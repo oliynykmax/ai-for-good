@@ -1,29 +1,26 @@
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import SprintBuddyCube from "./SprintBuddyCube";
 import FounderOS from "./FounderOS";
 import { loadUserData, initUser, type UserData } from "../lib/persistence";
+import { authClient } from "../lib/auth-client";
+
+function setInviteCookie(code: string) {
+  // Non-secret, short-lived gate read by the server's create-user hook.
+  document.cookie = `sb_invite=${encodeURIComponent(code)}; path=/; max-age=600; samesite=lax`;
+}
+
+function roleOf(user: unknown): Role {
+  // better-auth's session user type doesn't declare `role`; read it defensively.
+  return (user as { role?: string | null } | null)?.role === "organizer" ? "organizer" : "founder";
+}
 
 type Role = "founder" | "organizer";
 
-type DemoUser = {
+type AuthUser = {
   email: string;
-  password: string;
   role: Role;
   name: string;
 };
-
-const DEMO_USERS: DemoUser[] = [
-  { email: "founder1@sprint.test", password: "demo-password", role: "founder", name: "Aino" },
-  { email: "founder2@sprint.test", password: "demo-password", role: "founder", name: "Elias" },
-  { email: "founder3@sprint.test", password: "demo-password", role: "founder", name: "Mika" },
-  { email: "founder4@sprint.test", password: "demo-password", role: "founder", name: "Sara" },
-  { email: "founder5@sprint.test", password: "demo-password", role: "founder", name: "Leena" },
-  { email: "founder6@sprint.test", password: "demo-password", role: "founder", name: "Oskari" },
-  { email: "founder7@sprint.test", password: "demo-password", role: "founder", name: "Nora" },
-  { email: "founder8@sprint.test", password: "demo-password", role: "founder", name: "Joonas" },
-  { email: "organizer1@sprint.test", password: "organizer-demo-password", role: "organizer", name: "Organizer" },
-  { email: "organizer2@sprint.test", password: "organizer-demo-password", role: "organizer", name: "Lead Coach" },
-];
 
 const STARTUP_TIPS = [
   "If your roadmap needs a legend, it is not a roadmap. It is a treasure map with burn rate.",
@@ -67,89 +64,109 @@ const STARTUP_TIPS = [
 ];
 
 export default function App() {
-  const [user, setUser] = useState<DemoUser | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [buddyStage, setBuddyStage] = useState<"login" | "docked">("login");
-  const [email, setEmail] = useState("founder1@sprint.test");
-  const [password, setPassword] = useState("demo-password");
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [userData, setUserData] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+
+  const enterApp = useCallback(async (authUser: AuthUser) => {
+    try {
+      await initUser(authUser.email, authUser.name, authUser.role);
+      if (authUser.role === "founder") {
+        setUserData(await loadUserData(authUser.email));
+      }
+    } catch {
+      // Persistence hiccup shouldn't block entry; the app degrades gracefully.
+    }
+    setUser(authUser);
+    setBuddyStage("docked");
+  }, []);
 
   useEffect(() => {
-    fetch("/api/session")
+    // Surface an OAuth error Better Auth passes back as ?error=... and clean the URL.
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("error")) {
+      setLoginError("Sign-in failed. If creating a new account, a valid invite code is required.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
+    fetch("/api/config")
       .then((r) => r.json())
-      .then(async (data: { user: { email: string; name: string; role: string } | null }) => {
-        if (data.user) {
-          const demoUser = DEMO_USERS.find((u) => u.email === data.user!.email);
-          if (demoUser) {
-            try {
-              await initUser(demoUser.email, demoUser.name, demoUser.role);
-              if (demoUser.role === "founder") {
-                const loaded = await loadUserData(demoUser.email);
-                setUserData(loaded);
-              }
-              setUser(demoUser);
-              setBuddyStage("docked");
-            } catch {
-              setUser(demoUser);
-              setBuddyStage("docked");
-            }
-          }
+      .then((c: { googleEnabled?: boolean }) => setGoogleEnabled(Boolean(c.googleEnabled)))
+      .catch(() => {});
+
+    authClient
+      .getSession()
+      .then(async ({ data }) => {
+        if (data?.user?.email) {
+          await enterApp({ email: data.user.email, name: data.user.name ?? data.user.email, role: roleOf(data.user) });
         }
         setChecking(false);
       })
       .catch(() => setChecking(false));
-  }, []);
+  }, [enterApp]);
+
+  const handleGoogle = useCallback(async () => {
+    // Signup via Google needs a valid invite; existing users log in with one click.
+    if (mode === "signup" && inviteCode.length !== 6) {
+      setLoginError("Enter your 6-character invite code before continuing with Google.");
+      return;
+    }
+    if (inviteCode.length === 6) setInviteCookie(inviteCode);
+    await authClient.signIn.social({ provider: "google", callbackURL: "/" });
+  }, [mode, inviteCode]);
 
   const handleSignOut = useCallback(async () => {
     setUser(null);
     setUserData(null);
     setBuddyStage("login");
-    fetch("/api/session", { method: "DELETE" }).catch(() => {});
+    authClient.signOut().catch(() => {});
   }, []);
 
-  const handleLogin = useCallback(async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = useCallback(async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const normalizedEmail = email.trim().toLowerCase();
-    const matchedUser = DEMO_USERS.find(
-      (demoUser) =>
-        demoUser.email === normalizedEmail &&
-        demoUser.password === password,
-    );
-
-    if (!matchedUser) {
-      setLoginError("Use one of the hardcoded demo accounts for this prototype.");
-      return;
-    }
-
     setLoading(true);
     setLoginError(null);
 
+    const em = email.trim().toLowerCase();
     try {
-      const sessionResponse = await fetch("/api/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: matchedUser.email, password }),
-      });
-      if (!sessionResponse.ok) {
-        throw new Error("Could not start session.");
+      if (mode === "signup") {
+        setInviteCookie(inviteCode.trim());
+        const { data, error } = await authClient.signUp.email({
+          email: em,
+          password,
+          name: name.trim(),
+          // Forwarded to the server invite-gating hook via request body.
+          inviteCode: inviteCode.trim().toUpperCase(),
+        } as Parameters<typeof authClient.signUp.email>[0]);
+        if (error || !data?.user) {
+          setLoginError(error?.message ?? "Could not create account.");
+          setLoading(false);
+          return;
+        }
+        await enterApp({ email: data.user.email, name: data.user.name ?? em, role: roleOf(data.user) });
+      } else {
+        const { data, error } = await authClient.signIn.email({ email: em, password });
+        if (error || !data?.user) {
+          setLoginError(error?.message ?? "Invalid email or password.");
+          setLoading(false);
+          return;
+        }
+        await enterApp({ email: data.user.email, name: data.user.name ?? em, role: roleOf(data.user) });
       }
-
-      await initUser(matchedUser.email, matchedUser.name, matchedUser.role);
-      if (matchedUser.role === "founder") {
-        const data = await loadUserData(matchedUser.email);
-        setUserData(data);
-      }
-      setUser(matchedUser);
-      setBuddyStage("docked");
     } catch {
-      setUser(matchedUser);
-      setBuddyStage("docked");
+      setLoginError("Network error. Please try again.");
     }
-
     setLoading(false);
-  }, [email, password]);
+  }, [mode, email, password, name, inviteCode, enterApp]);
 
   if (checking) {
     return (
@@ -171,16 +188,29 @@ export default function App() {
               <div className="login-mascot login-mascot-anchor" />
             </div>
             <div className="login-panel" aria-labelledby="login-title">
+              <span className="login-brandmark">{mode === "signup" ? "Create account" : "Welcome back"}</span>
               <h1 id="login-title" className="login-title">
                 <span className="login-title-line login-title-line--buddy">Sprint Buddy</span>
                 <span className="login-title-divider" aria-hidden="true">x</span>
                 <span className="login-title-line login-title-line--os">Founder OS</span>
               </h1>
               <p style={{ margin: "-8px 0 18px", color: "var(--ink-sub)", fontSize: 14, lineHeight: 1.5 }}>
-                Meet Aalti!
+                {mode === "signup" ? "Create your Sprint Buddy account." : "Meet Aalti!"}
               </p>
 
-              <form className="login-form" onSubmit={handleLogin}>
+              <form className="login-form" onSubmit={handleSubmit}>
+                {mode === "signup" && (
+                  <label className="login-field">
+                    <span>Full name</span>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      autoComplete="name"
+                      required
+                    />
+                  </label>
+                )}
                 <label className="login-field">
                   <span>Email</span>
                   <input
@@ -197,23 +227,44 @@ export default function App() {
                     type="password"
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="current-password"
+                    autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                    minLength={mode === "signup" ? 8 : undefined}
                     required
                   />
                 </label>
-                <div className="login-meta">
+                {mode === "signup" && (
+                  <div className="login-field">
+                    <span>Invite code</span>
+                    <CodeInput value={inviteCode} onChange={setInviteCode} />
+                  </div>
+                )}
+                {loginError && <p className="login-error" role="alert">{loginError}</p>}
+                <button className="login-submit" type="submit" disabled={loading}>
+                  {loading ? "Loading..." : mode === "signup" ? "Create account" : "Continue"}
+                </button>
+                {googleEnabled && (
+                  <>
+                    <div className="login-divider"><span>or</span></div>
+                    <button className="login-google" type="button" onClick={handleGoogle} disabled={loading}>
+                      <svg className="login-google-icon" viewBox="0 0 18 18" aria-hidden="true">
+                        <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/>
+                        <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.34A9 9 0 0 0 9 18z"/>
+                        <path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.94H.96a9 9 0 0 0 0 8.12l3.01-2.34z"/>
+                        <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.47.9 11.43 0 9 0A9 9 0 0 0 .96 4.94l3.01 2.34C4.68 5.16 6.66 3.58 9 3.58z"/>
+                      </svg>
+                      Continue with Google
+                    </button>
+                  </>
+                )}
+                <div className="login-meta" style={{ justifyContent: "center", marginTop: 12 }}>
                   <button
                     className="login-forgot"
                     type="button"
-                    onClick={() => setLoginError("Password reset is not available in this demo yet.")}
+                    onClick={() => { setMode(mode === "signup" ? "login" : "signup"); setLoginError(null); }}
                   >
-                    Forgot password?
+                    {mode === "signup" ? "Already have an account? Sign in" : "New here? Create an account"}
                   </button>
                 </div>
-                {loginError && <p className="login-error" role="alert">{loginError}</p>}
-                <button className="login-submit" type="submit" disabled={loading}>
-                  {loading ? "Loading..." : "Continue"}
-                </button>
               </form>
             </div>
           </section>
@@ -243,6 +294,76 @@ export default function App() {
       />
       <PersistentBuddy stage={buddyStage} />
     </>
+  );
+}
+
+const CODE_LEN = 6;
+
+function CodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const chars = Array.from({ length: CODE_LEN }, (_, i) => value[i] ?? "");
+
+  const setAt = (i: number, ch: string) => {
+    const next = chars.slice();
+    next[i] = ch;
+    onChange(next.join("").slice(0, CODE_LEN));
+  };
+
+  const handleChange = (i: number, raw: string) => {
+    // Single-box typing; whole-code paste is handled by handlePaste.
+    const clean = raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 1);
+    if (!clean) return;
+    setAt(i, clean);
+    if (i < CODE_LEN - 1) refs.current[i + 1]?.focus();
+  };
+
+  const handleKeyDown = (i: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace") {
+      e.preventDefault();
+      if (chars[i]) {
+        setAt(i, "");
+      } else if (i > 0) {
+        setAt(i - 1, "");
+        refs.current[i - 1]?.focus();
+      }
+    } else if (e.key === "ArrowLeft" && i > 0) {
+      refs.current[i - 1]?.focus();
+    } else if (e.key === "ArrowRight" && i < CODE_LEN - 1) {
+      refs.current[i + 1]?.focus();
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const clean = e.clipboardData.getData("text").replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, CODE_LEN);
+    if (clean) {
+      onChange(clean);
+      refs.current[Math.min(clean.length, CODE_LEN - 1)]?.focus();
+    }
+  };
+
+  return (
+    <div className="code-boxes" role="group" aria-label="6-character invite code">
+      {chars.map((ch, i) => (
+        <input
+          key={i}
+          ref={(el) => { refs.current[i] = el; }}
+          className="code-box"
+          type="text"
+          inputMode="text"
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          maxLength={1}
+          value={ch}
+          aria-label={`Invite code character ${i + 1}`}
+          onChange={(e) => handleChange(i, e.target.value)}
+          onKeyDown={(e) => handleKeyDown(i, e)}
+          onPaste={handlePaste}
+          required
+        />
+      ))}
+    </div>
   );
 }
 

@@ -14,35 +14,11 @@ import {
   getWorkingGenius,
   upsertWorkingGenius,
 } from "../../db/index";
+import { readSession, requireSessionForUser } from "../../lib/server-auth";
 
-type SessionUser = {
-  email: string;
-  name: string;
-  role: "founder" | "organizer";
-};
-
-function readSession(cookies: Parameters<APIRoute>[0]["cookies"]): SessionUser | null {
-  const raw = cookies.get("session_user")?.value;
-  if (!raw) return null;
+export const POST: APIRoute = async ({ request }) => {
   try {
-    const parsed = JSON.parse(raw) as SessionUser;
-    if (!parsed.email || !parsed.role) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function requireSessionForUser(session: SessionUser | null, userEmail?: string) {
-  if (!session) return "not authenticated";
-  if (!userEmail) return "userEmail required";
-  if (session.role !== "organizer" && session.email !== userEmail) return "forbidden";
-  return null;
-}
-
-export const POST: APIRoute = async ({ cookies, request }) => {
-  try {
-    const session = readSession(cookies);
+    const session = await readSession(request);
     const body = await request.json() as {
       action: string;
       user?: string;
@@ -67,8 +43,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       }
 
       case "save-thread": {
-        const authError = requireSessionForUser(session, body.userEmail);
-        if (authError) return err(authError, authError === "forbidden" ? 403 : 401);
+        const auth = requireSessionForUser(session, body.userEmail);
+        if (!auth.ok) return err(auth.error, auth.status);
         if (!body.thread || !body.userEmail) return err("thread + userEmail required");
         const t = body.thread;
         upsertThread(
@@ -87,8 +63,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       }
 
       case "save-decision": {
-        const authError = requireSessionForUser(session, body.userEmail);
-        if (authError) return err(authError, authError === "forbidden" ? 403 : 401);
+        const auth = requireSessionForUser(session, body.userEmail);
+        if (!auth.ok) return err(auth.error, auth.status);
         if (!body.decision || !body.userEmail) return err("decision + userEmail required");
         const d = body.decision;
         upsertDecision({
@@ -106,8 +82,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       }
 
       case "save-checkin": {
-        const authError = requireSessionForUser(session, body.userEmail);
-        if (authError) return err(authError, authError === "forbidden" ? 403 : 401);
+        const auth = requireSessionForUser(session, body.userEmail);
+        if (!auth.ok) return err(auth.error, auth.status);
         if (!body.checkin || !body.userEmail) return err("checkin + userEmail required");
         upsertCheckin({
           id: body.checkin.id,
@@ -121,24 +97,24 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       }
 
       case "delete-checkin": {
-        const authError = requireSessionForUser(session, body.userEmail);
-        if (authError) return err(authError, authError === "forbidden" ? 403 : 401);
+        const auth = requireSessionForUser(session, body.userEmail);
+        if (!auth.ok) return err(auth.error, auth.status);
         if (!body.checkinId) return err("checkinId required");
         deleteCheckin(body.checkinId);
         return json({ ok: true });
       }
 
       case "increment-visits": {
-        const authError = requireSessionForUser(session, body.userEmail);
-        if (authError) return err(authError, authError === "forbidden" ? 403 : 401);
+        const auth = requireSessionForUser(session, body.userEmail);
+        if (!auth.ok) return err(auth.error, auth.status);
         if (!body.userEmail) return err("userEmail required");
         const count = incrementVisits(body.userEmail);
         return json({ count });
       }
 
       case "save-working-genius": {
-        const authError = requireSessionForUser(session, body.userEmail);
-        if (authError) return err(authError, authError === "forbidden" ? 403 : 401);
+        const auth = requireSessionForUser(session, body.userEmail);
+        if (!auth.ok) return err(auth.error, auth.status);
         if (!body.userEmail || !body.workingGenius) return err("workingGenius + userEmail required");
         upsertWorkingGenius({
           user_email: body.userEmail,
@@ -158,16 +134,16 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   }
 };
 
-export const GET: APIRoute = async ({ cookies, request }) => {
+export const GET: APIRoute = async ({ request }) => {
   try {
-    const session = readSession(cookies);
+    const session = await readSession(request);
     const url = new URL(request.url);
     const resource = url.searchParams.get("resource");
     const userEmail = url.searchParams.get("user");
 
     if (!userEmail) return err("user param required");
-    const authError = requireSessionForUser(session, userEmail);
-    if (authError) return err(authError, authError === "forbidden" ? 403 : 401);
+    const auth = requireSessionForUser(session, userEmail);
+    if (!auth.ok) return err(auth.error, auth.status);
 
     switch (resource) {
       case "threads":

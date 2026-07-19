@@ -25,6 +25,7 @@ ssh "${APP_HOST}" "
   cd '${APP_DIR}'
   bun install --frozen-lockfile
   bunx astro build
+  bun run auth:migrate
   systemctl enable sprint-buddy.service >/dev/null
   systemctl restart sprint-buddy.service
   systemctl is-active sprint-buddy.service
@@ -39,15 +40,12 @@ for _ in 1 2 3 4 5; do
 done
 curl -fsS "${APP_URL}/" >/dev/null
 
-tmp_cookie="$(mktemp)"
-trap 'rm -f "${tmp_cookie}"' EXIT
-
-curl -fsS -c "${tmp_cookie}" \
-  "${APP_URL}/api/session" \
-  -H 'Content-Type: application/json' \
-  --data '{"email":"founder1@sprint.test","password":"founder123"}' >/dev/null
-
-curl -fsS -b "${tmp_cookie}" \
-  "${APP_URL}/api/persistence?resource=threads&user=founder1@sprint.test" >/dev/null
+# Smoke test: Better Auth's session endpoint responds with null when no cookie
+# is present. We don't log in during deploy.
+session_body="$(curl -fsS "${APP_URL}/api/auth/get-session")"
+case "${session_body}" in
+  null|"") : ;;
+  *) echo "Smoke test failed: unexpected /api/auth/get-session response: ${session_body}" >&2; exit 1 ;;
+esac
 
 echo "Deploy complete: ${APP_URL}"

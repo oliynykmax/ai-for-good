@@ -188,6 +188,35 @@ import App from "../components/App";
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-lg);
+    padding: clamp(1.6rem, 2.6vw, 2.4rem);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 20px;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 60%),
+      var(--surface-card);
+    box-shadow:
+      0 24px 60px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(18px);
+  }
+  .login-brandmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 -0.4rem;
+    color: var(--ink-sub);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  .login-brandmark::before {
+    content: "";
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--brand-blue);
+    box-shadow: 0 0 0 3px rgba(70, 165, 255, 0.22);
   }
   .login-mascot {
     position: relative;
@@ -408,6 +437,32 @@ import App from "../components/App";
     border-color: var(--color-accent);
     box-shadow: 0 0 0 3px rgba(70, 165, 255, 0.3);
   }
+  .code-boxes {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 0.5rem;
+  }
+  .code-box {
+    aspect-ratio: 1;
+    min-height: 3rem;
+    padding: 0;
+    text-align: center;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    background: rgba(8, 10, 18, 0.66);
+    color: var(--color-text);
+    font-family: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, monospace);
+    font-size: 1.4rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    caret-color: var(--brand-blue);
+    transition: border-color 120ms, box-shadow 120ms;
+  }
+  .code-box:focus {
+    outline: none;
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px rgba(70, 165, 255, 0.3);
+  }
   .login-error {
     margin: 0;
     color: var(--color-energy);
@@ -429,6 +484,43 @@ import App from "../components/App";
   .login-submit:active {
     transform: translateY(1px);
   }
+  .login-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--ink-faint);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+  }
+  .login-divider::before,
+  .login-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .login-google {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 46px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.95);
+    color: #1f2328;
+    font-family: var(--font-family);
+    font-weight: 700;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: filter 120ms, transform 60ms;
+  }
+  .login-google:hover { filter: brightness(0.97); }
+  .login-google:active { transform: translateY(1px); }
+  .login-google:disabled { opacity: 0.6; cursor: default; }
+  .login-google-icon { width: 18px; height: 18px; }
+
   .login-blurb {
     max-width: 26rem;
     margin: 0.3rem 0 0;
