@@ -18,7 +18,11 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   if (!requiredCode) {
     return Response.json({ error: "signup is not currently open" }, { status: 403 });
   }
-  if (body.inviteCode !== requiredCode) {
+  const inviteCode = (body.inviteCode ?? "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(inviteCode)) {
+    return Response.json({ error: "invite code must be 6 letters or digits" }, { status: 400 });
+  }
+  if (inviteCode !== requiredCode.trim().toUpperCase()) {
     return Response.json({ error: "invalid invite code" }, { status: 403 });
   }
 

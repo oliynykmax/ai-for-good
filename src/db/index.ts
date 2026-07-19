@@ -267,6 +267,14 @@ export function createUser(
   );
 }
 
+export function createOAuthUser(email: string, name: string, role: "founder" | "organizer"): void {
+  const db = getDb();
+  db.run(
+    `INSERT INTO users (email, name, role, password_hash) VALUES ($email, $name, $role, NULL)`,
+    { $email: email, $name: name, $role: role },
+  );
+}
+
 const SESSION_TTL_DAYS = 30;
 
 export function createSession(email: string): { token: string; expiresAt: Date } {

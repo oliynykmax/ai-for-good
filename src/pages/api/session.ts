@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { getUser, createSession, deleteSession } from "../../db/index";
 import { readSession, setSessionCookie, clearSessionCookie, readToken } from "../../lib/server-auth";
+import { googleConfigured } from "../../lib/google-auth";
 
 export const POST: APIRoute = async ({ cookies, request }) => {
   const body = (await request.json().catch(() => ({}))) as { email?: string; password?: string };
@@ -25,7 +26,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
 export const GET: APIRoute = async ({ cookies }) => {
   const user = readSession(cookies);
-  return Response.json({ user });
+  return Response.json({ user, googleEnabled: googleConfigured() });
 };
 
 export const DELETE: APIRoute = async ({ cookies }) => {

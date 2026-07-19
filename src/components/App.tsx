@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import SprintBuddyCube from "./SprintBuddyCube";
 import FounderOS from "./FounderOS";
 import { loadUserData, initUser, type UserData } from "../lib/persistence";
@@ -64,6 +64,7 @@ export default function App() {
   const [userData, setUserData] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
 
   const enterApp = useCallback(async (authUser: AuthUser) => {
     try {
@@ -79,14 +80,38 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // Surface an OAuth error passed back as ?authError=... and clean the URL.
+    const params = new URLSearchParams(window.location.search);
+    const authError = params.get("authError");
+    if (authError) {
+      const messages: Record<string, string> = {
+        invite_required: "You need a valid invite code to create an account with Google.",
+        google_failed: "Google sign-in failed. Please try again.",
+        google_unavailable: "Google sign-in is not available right now.",
+      };
+      setLoginError(messages[authError] ?? "Sign-in failed. Please try again.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
     fetch("/api/session")
       .then((r) => r.json())
-      .then(async (data: { user: AuthUser | null }) => {
+      .then(async (data: { user: AuthUser | null; googleEnabled?: boolean }) => {
+        setGoogleEnabled(Boolean(data.googleEnabled));
         if (data.user) await enterApp(data.user);
         setChecking(false);
       })
       .catch(() => setChecking(false));
   }, [enterApp]);
+
+  const handleGoogle = useCallback(() => {
+    // Signup via Google needs a valid-length invite; login (existing user) doesn't.
+    if (mode === "signup" && inviteCode.length !== 6) {
+      setLoginError("Enter your 6-character invite code before continuing with Google.");
+      return;
+    }
+    const q = inviteCode.length === 6 ? `?invite=${encodeURIComponent(inviteCode)}` : "";
+    window.location.href = `/api/auth/google${q}`;
+  }, [mode, inviteCode]);
 
   const handleSignOut = useCallback(async () => {
     setUser(null);
@@ -144,6 +169,7 @@ export default function App() {
               <div className="login-mascot login-mascot-anchor" />
             </div>
             <div className="login-panel" aria-labelledby="login-title">
+              <span className="login-brandmark">{mode === "signup" ? "Create account" : "Welcome back"}</span>
               <h1 id="login-title" className="login-title">
                 <span className="login-title-line login-title-line--buddy">Sprint Buddy</span>
                 <span className="login-title-divider" aria-hidden="true">x</span>
@@ -188,21 +214,29 @@ export default function App() {
                   />
                 </label>
                 {mode === "signup" && (
-                  <label className="login-field">
+                  <div className="login-field">
                     <span>Invite code</span>
-                    <input
-                      type="text"
-                      value={inviteCode}
-                      onChange={(event) => setInviteCode(event.target.value)}
-                      autoComplete="off"
-                      required
-                    />
-                  </label>
+                    <CodeInput value={inviteCode} onChange={setInviteCode} />
+                  </div>
                 )}
                 {loginError && <p className="login-error" role="alert">{loginError}</p>}
                 <button className="login-submit" type="submit" disabled={loading}>
                   {loading ? "Loading..." : mode === "signup" ? "Create account" : "Continue"}
                 </button>
+                {googleEnabled && (
+                  <>
+                    <div className="login-divider"><span>or</span></div>
+                    <button className="login-google" type="button" onClick={handleGoogle} disabled={loading}>
+                      <svg className="login-google-icon" viewBox="0 0 18 18" aria-hidden="true">
+                        <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/>
+                        <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.34A9 9 0 0 0 9 18z"/>
+                        <path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.94H.96a9 9 0 0 0 0 8.12l3.01-2.34z"/>
+                        <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.47.9 11.43 0 9 0A9 9 0 0 0 .96 4.94l3.01 2.34C4.68 5.16 6.66 3.58 9 3.58z"/>
+                      </svg>
+                      Continue with Google
+                    </button>
+                  </>
+                )}
                 <div className="login-meta" style={{ justifyContent: "center", marginTop: 12 }}>
                   <button
                     className="login-forgot"
@@ -241,6 +275,82 @@ export default function App() {
       />
       <PersistentBuddy stage={buddyStage} />
     </>
+  );
+}
+
+const CODE_LEN = 6;
+
+function CodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const chars = Array.from({ length: CODE_LEN }, (_, i) => value[i] ?? "");
+
+  const setAt = (i: number, ch: string) => {
+    const next = chars.slice();
+    next[i] = ch;
+    onChange(next.join("").slice(0, CODE_LEN));
+  };
+
+  const handleChange = (i: number, raw: string) => {
+    const clean = raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+    if (!clean) return;
+    if (clean.length > 1) {
+      // Handle paste of a whole code into one box.
+      const merged = (value.slice(0, i) + clean).replace(/[^A-Z0-9]/g, "").slice(0, CODE_LEN);
+      onChange(merged);
+      refs.current[Math.min(merged.length, CODE_LEN - 1)]?.focus();
+      return;
+    }
+    setAt(i, clean);
+    if (i < CODE_LEN - 1) refs.current[i + 1]?.focus();
+  };
+
+  const handleKeyDown = (i: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace") {
+      e.preventDefault();
+      if (chars[i]) {
+        setAt(i, "");
+      } else if (i > 0) {
+        setAt(i - 1, "");
+        refs.current[i - 1]?.focus();
+      }
+    } else if (e.key === "ArrowLeft" && i > 0) {
+      refs.current[i - 1]?.focus();
+    } else if (e.key === "ArrowRight" && i < CODE_LEN - 1) {
+      refs.current[i + 1]?.focus();
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const clean = e.clipboardData.getData("text").replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, CODE_LEN);
+    if (clean) {
+      onChange(clean);
+      refs.current[Math.min(clean.length, CODE_LEN - 1)]?.focus();
+    }
+  };
+
+  return (
+    <div className="code-boxes" role="group" aria-label="6-character invite code">
+      {chars.map((ch, i) => (
+        <input
+          key={i}
+          ref={(el) => { refs.current[i] = el; }}
+          className="code-box"
+          type="text"
+          inputMode="text"
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          maxLength={1}
+          value={ch}
+          aria-label={`Invite code character ${i + 1}`}
+          onChange={(e) => handleChange(i, e.target.value)}
+          onKeyDown={(e) => handleKeyDown(i, e)}
+          onPaste={handlePaste}
+          required
+        />
+      ))}
+    </div>
   );
 }
 
