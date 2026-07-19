@@ -13,8 +13,9 @@ sessions. The browser only ever holds an opaque, random session id in an
 `httpOnly` cookie (`__Host-session` over HTTPS, `session_token` on local HTTP) —
 no tokens in JavaScript, and logout deletes the session row server-side.
 
-- **Founders** self-register at the login screen (Create an account). Set
-  `SIGNUP_INVITE_CODE` to gate registration to a specific cohort.
+- **Founders** self-register at the login screen (Create an account). A cohort
+  **invite code is required**: set `SIGNUP_INVITE_CODE` to the cohort's code, and
+  every signup must supply it. If `SIGNUP_INVITE_CODE` is unset, signup is closed.
 - **Organizers** are provisioned by an admin (they cannot self-register):
 
   ```sh

@@ -12,9 +12,13 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     inviteCode?: string;
   };
 
-  // Optional cohort gate: if SIGNUP_INVITE_CODE is set, require a matching code.
+  // Cohort gate: an invite code is always required. Fail closed if the server
+  // has no code configured, so signup can never be left unintentionally open.
   const requiredCode = process.env.SIGNUP_INVITE_CODE;
-  if (requiredCode && body.inviteCode !== requiredCode) {
+  if (!requiredCode) {
+    return Response.json({ error: "signup is not currently open" }, { status: 403 });
+  }
+  if (body.inviteCode !== requiredCode) {
     return Response.json({ error: "invalid invite code" }, { status: 403 });
   }
 

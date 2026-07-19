@@ -156,7 +156,7 @@ export default function App() {
               <form className="login-form" onSubmit={handleSubmit}>
                 {mode === "signup" && (
                   <label className="login-field">
-                    <span>Name</span>
+                    <span>Full name</span>
                     <input
                       type="text"
                       value={name}
@@ -189,12 +189,13 @@ export default function App() {
                 </label>
                 {mode === "signup" && (
                   <label className="login-field">
-                    <span>Invite code <span style={{ color: "var(--ink-sub)", fontWeight: 400 }}>(if you have one)</span></span>
+                    <span>Invite code</span>
                     <input
                       type="text"
                       value={inviteCode}
                       onChange={(event) => setInviteCode(event.target.value)}
                       autoComplete="off"
+                      required
                     />
                   </label>
                 )}
